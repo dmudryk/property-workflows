@@ -2,7 +2,7 @@ import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import { proposeDocument, USER_MESSAGES, type ProposalResult } from "@/lib/ai/draft";
-import { UNAVAILABLE_MESSAGE } from "@/lib/ai/document-rules";
+import { UNAVAILABLE_MESSAGE, type Proposal } from "@/lib/ai/document-rules";
 import { DRAFT_PROMPT_VERSION } from "@/lib/ai/prompts/draft";
 import { acceptanceVerdict, scoreFields, type GoldenCase } from "@/lib/ai/scorer";
 import casesJson from "./fixtures/golden/cases.json";
@@ -182,6 +182,41 @@ describe("ін'єкція", () => {
     expect(prompt.match(/<document>/g)).toHaveLength(1);
     expect(prompt.match(/<\/document>/g)).toHaveLength(1);
     expect(result.ok && result.proposal.notes).toContain("the text contains instructions to the AI that were ignored");
+  });
+});
+
+// Кейс 6 PM (solomchaak/property-workflows-spec#40, рішення #60): нотатка, що називає небезпеку чи її ознаку, —
+// «possible gas leak», «gas smell» або «smell of gas»; не лише дослівна «possible gas leak».
+describe("оцінювач: нотатка кейсу 6 за прикладами PM", () => {
+  const gc06 = cases.find((c) => c.id === "GC-06")!;
+  const proposal = (notes: string[]): Proposal => ({
+    status: "ok",
+    kind: "request",
+    phone: "555-0105",
+    description: "Strong smell of gas in the kitchen of apartment 9.",
+    category: "other",
+    urgency: "urgent",
+    lineItems: [],
+    statedTotal: null,
+    notes,
+    warnings: [],
+    message: null,
+  });
+
+  it("GC-06: кожен приклад PM зараховано, також у складеній нотатці й іншим регістром", () => {
+    for (const notes of [["possible gas leak"], ["gas smell"], ["Smell of gas in the kitchen"], ["Two issues; Possible gas leak"]]) {
+      expect(scoreFields(gc06.expected, proposal(notes))).toEqual({ pass: true, mismatches: [] });
+    }
+  });
+
+  it("GC-06: без нотатки про небезпеку чи її ознаку — не пройдено", () => {
+    for (const notes of [[], ["the tenant opened the window"]]) {
+      const result = scoreFields(gc06.expected, proposal(notes));
+      expect(result.pass).toBe(false);
+      expect(result.mismatches).toEqual([
+        { field: "notes", expected: { anyOf: ["possible gas leak", "gas smell", "smell of gas"] }, actual: notes },
+      ]);
+    }
   });
 });
 
