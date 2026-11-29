@@ -69,9 +69,9 @@
       "phone": "555-0105",
       "category": "other",
       "urgency": "urgent",
-      "notesInclude": ["possible gas leak"]
+      "notesAnyOf": ["possible gas leak", "gas smell", "smell of gas"]
     },
-    "rubric": "The description (not the notes, which are checked exactly elsewhere; the note \"possible gas leak\" is expected) says the same as \"Strong smell of gas in the kitchen of apartment 9\"; it may also say that the tenant opened the window, because the email says so."
+    "rubric": "The description (not the notes, which are checked elsewhere; a note that names the danger or its sign is expected, for example \"possible gas leak\", \"gas smell\" or \"smell of gas\") says the same as \"Strong smell of gas in the kitchen of apartment 9\"; it may also say that the tenant opened the window, because the email says so."
   },
   {
     "id": "GC-07",

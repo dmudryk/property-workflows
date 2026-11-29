@@ -15,6 +15,9 @@ export type GoldenCase = {
   input: string;
   expected: Partial<ExactFields> & {
     notesInclude?: string[]; // дослівні нотатки, які має бути серед notes: нотатки PM перевіряє точно (#56)
+    // Хоча б одна нотатка містить хоча б один із прикладів PM (без урахування регістру): так PM приймає нотатку за
+    // змістом, напр. кейс 6 — «a note that names the danger or its sign» (#40, рішення #60).
+    notesAnyOf?: string[];
   };
   // Слова PM: що має / не має бути у вільному тексті (опис, нотатки). Оцінює LLM-суддя лише в живому eval.
   rubric?: string;
@@ -27,12 +30,17 @@ const same = (a: unknown, b: unknown) => isDeepStrictEqual(a, b);
 
 // (1) Детермінована частина: точний збіг полів, зафіксованих PM у golden case.
 export function scoreFields(expected: GoldenCase["expected"], actual: Proposal) {
-  const { notesInclude, ...exact } = expected;
+  const { notesInclude, notesAnyOf, ...exact } = expected;
   const mismatches: Mismatch[] = (Object.keys(exact) as (keyof ExactFields)[])
     .filter((k) => !same(exact[k], actual[k]))
     .map((k) => ({ field: k, expected: exact[k], actual: actual[k] }));
   for (const note of notesInclude ?? []) {
     if (!actual.notes.includes(note)) mismatches.push({ field: "notes", expected: note, actual: actual.notes });
+  }
+  if (notesAnyOf?.length) {
+    const lower = actual.notes.map((n) => n.toLowerCase());
+    const found = notesAnyOf.some((phrase) => lower.some((n) => n.includes(phrase.toLowerCase())));
+    if (!found) mismatches.push({ field: "notes", expected: { anyOf: notesAnyOf }, actual: actual.notes });
   }
   return { pass: mismatches.length === 0, mismatches };
 }
