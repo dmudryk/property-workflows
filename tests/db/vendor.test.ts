@@ -263,10 +263,13 @@ describe("vendor-access", () => {
     await t.asUser(ADMIN, "select public.save_template_draft($1, current_content) from public.templates where id = $1", [TENANT_MOVE_IN]);
     // Документ, який менеджер запуску зберіг у запуску вендора (зріз 4, AC-DOCAI-14): вендор його теж не бачить.
     await t.asUser(MANAGER_A, "select public.save_run_document($1, 'request', '555-0101', 'Tap drips', 'plumbing', 'not urgent', '[]'::jsonb, null, '{}'::text[])", [runId]);
+    // Запит менеджера до AI-помічника (денний ліміт, ADR 0007): вендор чужого лічильника не бачить.
+    await t.asUser(MANAGER_A, "select public.consume_ai_quota(20)");
     const tables = await t.asService<{ table_name: string }>(
       "select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name",
     );
     expect(tables.map((x) => x.table_name)).toEqual([
+      "ai_usage",
       "profiles",
       "run_documents",
       "run_tasks",
@@ -280,8 +283,9 @@ describe("vendor-access", () => {
       const all = await t.asService<{ n: number }>(`select count(*)::int as n from public.${table_name}`);
       expect(all[0].n, `${table_name}: дані є`).toBeGreaterThan(0);
       const seen = await t.asUser<Record<string, unknown>>(VENDOR, `select * from public.${table_name}`);
-      // Рядок — його ключ (id; у template_drafts — template_id). Профіль — лише власний; решта таблиць — порожні.
-      expect(seen.map((row) => row.id ?? row.template_id), table_name).toEqual(table_name === "profiles" ? [VENDOR] : []);
+      // Рядок — його ключ (id; у template_drafts — template_id; в ai_usage — user_id). Профіль — лише власний; решта
+      // таблиць — порожні.
+      expect(seen.map((row) => row.id ?? row.template_id ?? row.user_id), table_name).toEqual(table_name === "profiles" ? [VENDOR] : []);
     }
   }, 60_000);
 

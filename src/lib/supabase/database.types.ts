@@ -279,6 +279,32 @@ export type Database = {
           },
         ];
       };
+      ai_usage: {
+        Row: {
+          user_id: string;
+          day: string;
+          count: number;
+        };
+        Insert: {
+          user_id: string;
+          day: string;
+          count: number;
+        };
+        Update: {
+          user_id?: string;
+          day?: string;
+          count?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ai_usage_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -305,6 +331,10 @@ export type Database = {
           p_notes: string[];
         };
         Returns: string;
+      };
+      consume_ai_quota: {
+        Args: { p_limit: number };
+        Returns: boolean;
       };
       completes_run: {
         Args: { p_task_id: string };

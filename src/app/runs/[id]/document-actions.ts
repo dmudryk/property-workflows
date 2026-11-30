@@ -5,6 +5,7 @@
 //   2. saveDocumentValues   — людина переглянула й, можливо, виправила значення та натиснула «Save values»: перевірити
 //                             ще раз на сервері (клієнт може надіслати що завгодно) і лише тоді писати в базу.
 // Взято за зразком koldovsky/2026-quitcode-10-ai-features-hw/materials/ai-feature/src/app/ai-draft/actions.ts.
+import type { LanguageModel } from "ai";
 import { revalidatePath } from "next/cache";
 import { proposeDocument, USER_MESSAGES } from "@/lib/ai/draft";
 import {
@@ -16,7 +17,7 @@ import {
   type Proposal,
   type SaveValues,
 } from "@/lib/ai/document-rules";
-import { PRODUCT_MODELS } from "@/lib/ai/models";
+import { AI_DAILY_LIMIT_PER_USER, PRODUCT_MODELS } from "@/lib/ai/models";
 import { productModel } from "@/lib/ai/openrouter";
 import { requireActor } from "@/lib/auth/actor";
 import { canParseDocuments, invalidFieldMessage, MSG_EMPTY_DOCUMENT, MSG_SAVE_FAILED } from "@/lib/runs/documents";
@@ -51,21 +52,35 @@ async function begin(prev: ProposeState | SaveState, formData: FormData) {
   return { seq, session, runId, allowed: await mayParse(session, runId) };
 }
 
-export async function requestDocumentDraft(prev: ProposeState, formData: FormData): Promise<ProposeState> {
-  // 0. Авторизація ДО виклику моделі: інакше будь-хто витратить денний ліміт (50 запитів).
-  const { seq, allowed } = await begin(prev, formData);
-  if (!allowed) return { status: "error", message: MSG_NOT_ENOUGH_RIGHTS, seq };
+type Stop = { status: "error" | "unavailable"; message: string };
+const UNAVAILABLE: Stop = { status: "unavailable", message: UNAVAILABLE_MESSAGE };
 
-  const text = String(formData.get("text") ?? "");
-  if (!text.trim()) return { status: "error", message: MSG_EMPTY_DOCUMENT, seq };
+// Що ще зупиняє запит до моделі, коли права вже перевірено: порожній текст, немає ключа, вичерпано денний ліміт.
+async function modelFor({ supabase }: Session, text: string): Promise<{ model: LanguageModel } | { stop: Stop }> {
+  if (!text.trim()) return { stop: { status: "error", message: MSG_EMPTY_DOCUMENT } };
 
   // Без ключа (немає, порожній, пробіли) — стан «недоступний», а не сторінка помилки (AC-DOCAI-13).
   const model = productModel();
-  if (!model) return { status: "unavailable", message: UNAVAILABLE_MESSAGE, seq };
+  if (!model) return { stop: UNAVAILABLE };
+
+  // Денний ліміт на користувача (ADR 0007) — останнім перед моделлю: запит без прав, без тексту чи без ключа його
+  // не витрачає. Лічить база атомарно; понад ліміт чи збій лічильника — той самий «недоступний» (AC-DOCAI-13).
+  const quota = await supabase.rpc("consume_ai_quota", { p_limit: AI_DAILY_LIMIT_PER_USER });
+  return quota.error || quota.data !== true ? { stop: UNAVAILABLE } : { model };
+}
+
+export async function requestDocumentDraft(prev: ProposeState, formData: FormData): Promise<ProposeState> {
+  // 0. Авторизація ДО виклику моделі: інакше будь-хто витратить денний ліміт (50 запитів).
+  const { seq, session, allowed } = await begin(prev, formData);
+  if (!allowed) return { status: "error", message: MSG_NOT_ENOUGH_RIGHTS, seq };
+
+  const text = String(formData.get("text") ?? "");
+  const ready = await modelFor(session, text);
+  if ("stop" in ready) return { ...ready.stop, seq };
 
   // WS11: один рядок llm.call у журналі Vercel на виклик — без тексту документа (src/lib/ai/llm-log.ts).
   // route — шаблон маршруту, не адреса з id запуску.
-  const result = await proposeDocument({ text }, model, {
+  const result = await proposeDocument({ text }, ready.model, {
     log: { requestId: crypto.randomUUID(), route: "/runs/[id]", primaryModel: PRODUCT_MODELS[0] },
   });
   if (!result.ok) return { status: "unavailable", message: USER_MESSAGES[result.reason], seq };
