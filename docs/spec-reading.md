@@ -196,3 +196,18 @@ Open questions зміни ([solomchaak/property-workflows-spec#62](https://githu
 PM суперечать одне одному; до відповіді адміністратор бачить блок у будь-якому запуску. Свідомо не ставлю: «чи
 приймається AC, якщо його golden case не пройшов» (поріг #55 стосується eval, тест AC перевіряє поведінку блоку на
 фіксованій відповіді AI) і «нотатка для трьох проблем» (текст нотатки PM задав дослівно в #54; три проблеми — поза AC).
+
+## Відповіді PM 2026-11-27 (зріз 4)
+
+PM відповів на останнє відкрите питання зрізу 4 і на два питання колег і змінив вимогу та golden cases (знімок
+`/requirements-sync` 2026-11-29, PR #82). AC-DOCAI-01…16 не змінились.
+
+| # | Відповідь PM | Що стало в специфікації |
+|---|---|---|
+| Q1 | [solomchaak/property-workflows-spec#62](https://github.com/solomchaak/property-workflows-spec/issues/62), A: адміністратор бачить і використовує блок «Parse a document» у кожному запуску, також там, де він лише виконавець задачі, і може зберігати значення; блок бачать лише адміністратор і менеджер, який веде запуск (вендор і менеджер, який лише виконавець, — ні). Відображено у вимозі [solomchaak/property-workflows-spec#59](https://github.com/solomchaak/property-workflows-spec/issues/59) («Користувачі й ролі», «Припущення», журнал 2026-11-27) | нічого: рішення збігається з припущенням розробника в зміні `clarify-ws10-docai` та з вимогою специфікації `document-parsing` «Блок лише для менеджера запуску й адміністратора»; код (`canParseDocuments`) і тести (AC-DOCAI-16, «адміністратор чужого запуску розбирає документ») уже такі. Q1 в Open questions архівної зміни закрито цим рішенням (архів не редагую) |
+
+Питання колег, яких я не дублював: [solomchaak/property-workflows-spec#61](https://github.com/solomchaak/property-workflows-spec/issues/61)
+— та сама відповідь, що Q1; [solomchaak/property-workflows-spec#60](https://github.com/solomchaak/property-workflows-spec/issues/60)
+— golden case 6 приймає нотатку, що називає небезпеку чи її ознаку («possible gas leak», «gas smell» або «smell of gas»;
+[solomchaak/property-workflows-spec#40](https://github.com/solomchaak/property-workflows-spec/issues/40), журнал
+2026-11-27). Кейс 6 у вимозі AC не має, тож специфікація не змінюється; оцінювач і `cases.json` — у PR «Реалізація» #83.
