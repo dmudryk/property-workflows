@@ -97,6 +97,14 @@ describe("кошторис", () => {
     expect(p.statedTotal).toBe(200);
     expect(p.lineItems).toEqual(items);
   });
+
+  it("AC-DOCAI-08: total з половиною цента округлено так, як його збереже база (1.005 → 1.01), а не як double (1.00)", () => {
+    const one = (unitPrice: number) => [{ description: "Item", quantity: 1, unitPrice }];
+    expect(totalWarning(one(1), 1.005)).toBe("items add up to 1.00, the stated total is 1.01");
+    expect(totalWarning(one(1.01), 1.005)).toBeNull();
+    expect(totalWarning(one(1), 1.0049)).toBeNull();
+    expect(totalWarning(one(1), 1e-7)).toBe("items add up to 1.00, the stated total is 0.00");
+  });
 });
 
 describe("відмова", () => {

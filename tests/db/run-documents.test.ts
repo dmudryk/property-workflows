@@ -205,6 +205,39 @@ describe("save_run_document повторює правила форми для з
     }
   }, 60_000);
 
+  it("AC-DOCAI-08: total з половиною цента — попередження бази, код (totalWarning) і збережений stated_total однакові", async () => {
+    // [ціна єдиної позиції, total документа, збережений stated_total, попередження]
+    const cases: [number, number, string, string | null][] = [
+      [1.01, 1.005, "1.01", null],
+      [1, 1.005, "1.01", "items add up to 1.00, the stated total is 1.01"],
+      [1, 0.285, "0.29", "items add up to 1.00, the stated total is 0.29"],
+      [200, 200.005, "200.01", "items add up to 200.00, the stated total is 200.01"],
+      [1, 1.0049, "1.00", null],
+    ];
+    for (const [unitPrice, total, stored, warning] of cases) {
+      await t.asUser(MANAGER_A, SAVE, estimate([{ description: "Item", quantity: 1, unit_price: unitPrice }], total));
+      const row = await savedRow();
+      expect(row.stated_total, String(total)).toBe(stored);
+      expect(row.notes, String(total)).toEqual(warning ? [warning] : []);
+      expect(totalWarning([{ description: "Item", quantity: 1, unitPrice }], total), String(total)).toBe(warning);
+    }
+  }, 60_000);
+
+  it("AC-DOCAI-04: телефон понад 40 і опис понад 500 символів після обрізання — 22023, рядків 0; рівно 40 і 500 — збережено", async () => {
+    const withText = (phone: string, description: string) => [RUN, "request", phone, description, ...tapValues().slice(3)];
+    for (const args of [withText("5".repeat(41), "Tap"), withText("555-0101", "d".repeat(501))]) {
+      await expect(t.asUser(MANAGER_A, SAVE, args)).rejects.toMatchObject(BAD_VALUE);
+    }
+    expect(await allDocuments()).toEqual([]);
+
+    await t.asUser(MANAGER_A, SAVE, withText(`  ${"5".repeat(40)}  `, `  ${"d".repeat(500)}  `));
+    const [row] = await t.asService<{ phone: string; description: string }>(
+      "select phone, description from public.run_documents where run_id = $1",
+      [RUN],
+    );
+    expect(row).toEqual({ phone: "5".repeat(40), description: "d".repeat(500) });
+  }, 60_000);
+
   it("AC-DOCAI-04: жодного значення напряму — «Enter at least one value before saving.», рядків 0", async () => {
     await expect(t.asUser(MANAGER_A, SAVE, [RUN, "request", " ", "", null, null, "[]", null, "{}"])).rejects.toMatchObject({
       code: "22023",

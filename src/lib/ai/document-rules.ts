@@ -70,12 +70,21 @@ export function normalizePhone(raw: string | null, documentText: string): string
 
 const cents = (n: number) => Math.round(n * 100);
 const money = (c: number) => (c / 100).toFixed(2);
+// Total документа — у центах так, як його збереже стовпець stated_total numeric(12,2): з десяткового запису числа
+// (саме його supabase-js надсилає в JSON), половина цента — вгору. cents(1.005) дав би 100: у double 1.005 трохи менше
+// за 1.005, а база збереже 1.01, і попередження розійшлося б зі збереженим total (рев'ю CodeRabbit #89). Total ≥ 0
+// (SaveValuesSchema), тож Math.round збігається з округленням бази. Запис з експонентою («1e-7») — лише для крихітних
+// чисел, там досить cents.
+const totalCents = (n: number) => {
+  const text = String(n);
+  return text.includes("e") ? cents(n) : Math.round(Number(`${text}e2`));
+};
 
 // AC-DOCAI-08: суму позицій рахує код, а не модель; значення документа не виправляємо.
 export function totalWarning(items: LineItem[], statedTotal: number | null): string | null {
   if (items.length === 0 || statedTotal === null) return null;
   const sum = items.reduce((s, i) => s + cents(i.quantity * i.unitPrice), 0);
-  const total = cents(statedTotal);
+  const total = totalCents(statedTotal);
   return sum === total ? null : `items add up to ${money(sum)}, the stated total is ${money(total)}`;
 }
 

@@ -5,11 +5,14 @@
 --   - позиції: до 50, кожну зібрано заново лише з description / quantity / unit_price (зайві ключі відкинуто);
 --     description 1–200 символів, quantity > 0 і ≤ 100000, unit_price від 0 до 10000000 (AC-DOCAI-04);
 --   - stated_total від 0 до 100000000 (AC-DOCAI-04);
+--   - телефон до 40 і опис до 500 символів після обрізання пробілів (AC-DOCAI-04): та сама помилка 22023, а не
+--     check_violation таблиці (рев'ю CodeRabbit #89);
 --   - хоча б одне значення («Enter at least one value before saving.», як EMPTY_VALUES_ERROR у коді);
 --   - попередження суми рахує база за збереженими позиціями (AC-DOCAI-08): нотатку «items add up to …» від клієнта
 --     прибрано, правильну додано останньою, звичайних нотаток тоді до 5. Арифметика — як у totalWarning
---     (src/lib/ai/document-rules.ts): центи кожної позиції в double з округленням до цента, тож дія і база дають той
---     самий текст.
+--     (src/lib/ai/document-rules.ts): центи кожної позиції в double з округленням до цента; total — точним десятковим
+--     округленням, як його зберігає numeric(12,2) (1.005 → 1.01). Тож дія і база дають той самий текст, а total у
+--     попередженні збігається зі збереженим.
 -- Сигнатура та сама: create or replace зберігає права й обгортку public.save_run_document.
 
 create or replace function private.save_run_document(
@@ -34,6 +37,7 @@ declare
   v_item jsonb;
   v_items jsonb := '[]'::jsonb;
   v_sum_cents numeric := 0;
+  v_total_cents numeric;
   v_warning text;
   v_note text;
   v_notes text[] := '{}';
@@ -87,6 +91,14 @@ begin
     raise exception 'The stated total must be from 0 to 100000000' using errcode = '22023';
   end if;
 
+  -- Телефон і опис — як у SaveValuesSchema: межа після обрізання пробілів, порожнє стає null (нижче, в insert).
+  if char_length(btrim(p_phone)) > 40 then
+    raise exception 'The phone is at most 40 characters' using errcode = '22023';
+  end if;
+  if char_length(btrim(p_description)) > 500 then
+    raise exception 'The description is at most 500 characters' using errcode = '22023';
+  end if;
+
   if nullif(btrim(p_phone), '') is null
     and nullif(btrim(p_description), '') is null
     and p_category is null
@@ -98,13 +110,14 @@ begin
   end if;
 
   -- ── Попередження суми (AC-DOCAI-08) ─────────────────────────────────────────────────────────────────────
-  if jsonb_array_length(v_items) > 0 and p_stated_total is not null
-    and v_sum_cents <> floor(p_stated_total::float8 * 100 + 0.5)::numeric
-  then
+  -- Total у центах — точним десятковим округленням, як його збереже stated_total numeric(12,2) (1.005 → 1.01): total
+  -- у попередженні збігається зі збереженим (рев'ю CodeRabbit #89). У коді так само рахує totalCents.
+  v_total_cents := round(p_stated_total * 100);
+  if jsonb_array_length(v_items) > 0 and p_stated_total is not null and v_sum_cents <> v_total_cents then
     v_warning := format(
       'items add up to %s, the stated total is %s',
       round(v_sum_cents / 100, 2),
-      round(floor(p_stated_total::float8 * 100 + 0.5)::numeric / 100, 2)
+      round(v_total_cents / 100, 2)
     );
   end if;
 
