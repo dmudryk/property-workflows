@@ -100,10 +100,15 @@
 staging `pqptodzkewlakfzumoos` (звірте `supabaseRef` у health). Пауза staging ще й зупиняє міграції:
 `db-deploy-staging` падає, і прод не мігрує.
 
-1. Supabase Dashboard → **той проєкт, що на паузі** (звірте ref) → **Resume project**.
-2. Повторіть smoke (Actions → smoke → Run workflow; для staging — поле `url` = адреса staging) — зелений.
+1. Supabase Dashboard → **той проєкт, що на паузі** (звірте ref) → **Resume project**. Відновлення зазвичай триває
+   **кілька хвилин** (оцінка PM у #81; точного часу Supabase не називає): дочекайтеся, поки статус проєкту в Dashboard
+   знову стане **Active**. Не Active за 15 хв (наш поріг) — status.supabase.com і запис у групу.
+2. **Коли проєкт знову Active**, повторіть smoke (Actions → smoke → Run workflow; для staging — поле `url` = адреса
+   staging) — зелений. Раніше повторювати марно: smoke лишиться червоним, хоча нічого не зламано.
 3. Якщо стояли міграції — Actions → CI → перезапустити впалі jobs `db-deploy-staging` / `db-deploy`.
 4. Запишіть у групу, коли була пауза і скільки тривала.
+
+Збірка на паузі не падає: перевірка ключа (розділ 4) пише `WARN … на паузі (HTTP 540)` і пропускає далі.
 
 **Як не допустити до demo day:** прод будить щоденний smoke (запит до бази в `/api/health`). Staging щоденний smoke
 **не** будить: **перед UAT, демо чи дрілом — Dashboard → проєкт staging активний, інакше Resume project.**
@@ -126,6 +131,15 @@ staging `pqptodzkewlakfzumoos` (звірте `supabaseRef` у health). Пауз�
 
 **Перевизначення лише для гілки** (Preview → Branch) має пріоритет над загальним Preview: після ротації перевірте,
 що для гілки `staging` немає старого перевизначення ключа (`vercel env ls`) — саме так зламався staging на дрілі.
+
+**Хибний публічний ключ зупиняє збірку** (#81): `npm run build` на Vercel спершу запускає
+`scripts/check-supabase-key.mjs` — один запит до Auth Supabase (`/auth/v1/settings`, без запиту до таблиць). Якщо
+Supabase відхилив ключ (401/403) чи змінної немає, деплой стає **Error**, а в Build Logs з'являється рядок
+`check-supabase-key: ERROR — … не прийняв NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (HTTP 401)`, лише з назвою змінної.
+Домен гілки чи прод лишається на попередньому робочому деплої, тож **алерту в Telegram не буде**: smoke запускається
+лише на успішний деплой. Після зміни змінної й Redeploy дивіться стан деплою у Vercel → Deployments. Пауза, 5xx і
+мережа збірку не зупиняють (`WARN`); локально й у CI перевірку пропущено (`SKIP`). Перевірити ключ із ноутбука:
+`CHECK_SUPABASE_KEY=1 node --env-file=.env.local scripts/check-supabase-key.mjs` (значень не друкує).
 Перевірка: зелений smoke на прод і staging. Запис у групу: що ротували і чому — без значень.
 
 ## 5. Де журнали і скільки вони живуть
