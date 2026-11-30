@@ -48,8 +48,18 @@ export const DRAFT_INSTRUCTIONS = [
 // Теги-межі з самого тексту вирізаємо (інакше документ міг би «закрити» межу й дописати інструкції після неї) —
 // також незакритий «</document» без «>» (порада ментора WS10); довжину обмежуємо. proposeDocument викликає це ДО
 // моделі й правил коду: модель і перевірки (телефон, ін'єкція) бачать той самий текст.
+// Повторюємо, доки текст не перестане змінюватися: вирізаний внутрішній тег може скласти з сусідніх символів новий
+// («< <document>/document …>» → «<  /document …>»). Тож у результаті тегів-меж немає, а повторний виклик (wrapDocument
+// після proposeDocument) нічого не змінює (рев'ю CodeRabbit #90). Цикл скінченний: кожна зміна вкорочує текст.
+const DOCUMENT_TAG = /<\s*\/?\s*document\b[^>]*>?/gi;
+
 export function sanitizeDocument(text: string): string {
-  return text.replace(/<\s*\/?\s*document\b[^>]*>?/gi, " ").slice(0, MAX_DOCUMENT_CHARS);
+  let clean = text;
+  for (let prev = ""; clean !== prev; ) {
+    prev = clean;
+    clean = clean.replace(DOCUMENT_TAG, " ").slice(0, MAX_DOCUMENT_CHARS);
+  }
+  return clean;
 }
 
 export function wrapDocument(text: string): string {
