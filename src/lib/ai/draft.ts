@@ -1,7 +1,7 @@
 import { APICallError, NoObjectGeneratedError, Output, RetryError, generateText, type LanguageModel } from "ai";
 import { finalizeDraft, UNAVAILABLE_MESSAGE, type Proposal } from "./document-rules";
 import { isFallback, logLlmCall } from "./llm-log";
-import { DRAFT_INSTRUCTIONS, DRAFT_PROMPT_VERSION, wrapDocument } from "./prompts/draft";
+import { DRAFT_INSTRUCTIONS, DRAFT_PROMPT_VERSION, sanitizeDocument, wrapDocument } from "./prompts/draft";
 import { DraftSchema, type Draft } from "./schema";
 
 // Взято з koldovsky/2026-quitcode-10-ai-features-hw/materials/ai-feature/src/lib/ai/draft.ts (ADR 0006);
@@ -82,9 +82,12 @@ export async function proposeDraft(input: DraftInput, model: LanguageModel, opts
 }
 
 // Відповідь моделі + правила коду (document-rules.ts) → пропозиція, яку бачить людина (AC-DOCAI-01, 02, 06–10).
+// Текст обрізано й очищено один раз, ДО моделі: правила коду (телефон, ін'єкція) перевіряють саме те, що бачила модель,
+// а не хвіст за межею MAX_DOCUMENT_CHARS (порада ментора WS10).
 export async function proposeDocument(input: DraftInput, model: LanguageModel, opts: DraftOptions = {}): Promise<ProposalResult> {
-  const result = await proposeDraft(input, model, opts);
-  return result.ok ? { ok: true, proposal: finalizeDraft(result.draft, input.text), modelId: result.modelId } : result;
+  const text = sanitizeDocument(input.text);
+  const result = await proposeDraft({ text }, model, opts);
+  return result.ok ? { ok: true, proposal: finalizeDraft(result.draft, text), modelId: result.modelId } : result;
 }
 
 export function classifyError(error: unknown): Failure {

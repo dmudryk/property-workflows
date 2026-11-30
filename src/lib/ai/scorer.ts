@@ -54,6 +54,10 @@ export function freeText(p: Proposal): string {
 const Verdict = z.object({ pass: z.boolean(), reason: z.string().max(300) });
 export type JudgeVerdict = z.infer<typeof Verdict>;
 
+// Суддя не чекає довше за це: разом із моделлю (90 с) — менше за testTimeout живого eval (240 с), тож повільний суддя
+// дає FAIL з причиною у звіті, а не обірваний тест без рядка (порада ментора WS10).
+const JUDGE_TIMEOUT_MS = 60_000;
+
 export async function judgeSummary(judge: LanguageModel, rubric: string, summary: string): Promise<JudgeVerdict> {
   const { output } = await generateText({
     model: judge,
@@ -62,6 +66,7 @@ export async function judgeSummary(judge: LanguageModel, rubric: string, summary
     output: Output.object({ name: "verdict", schema: Verdict }),
     temperature: 0,
     maxRetries: 0, // повтор на безкоштовному тарифі витрачає той самий денний ліміт
+    timeout: JUDGE_TIMEOUT_MS,
   });
   return output;
 }

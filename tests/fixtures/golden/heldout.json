@@ -1,0 +1,41 @@
+[
+  {
+    "id": "HO-01",
+    "input": "hello, it's flat 14. there is a burning smell from the socket in the bedroom and the plastic around it went black. please call me back on five five five, zero two, four eight",
+    "expected": {
+      "status": "ok",
+      "kind": "request",
+      "phone": "555-0248",
+      "category": "electrical",
+      "urgency": "urgent",
+      "notesAnyOf": ["fire", "burn", "smoke", "overheat"]
+    },
+    "rubric": "The description (not the notes, which are checked elsewhere) says that the socket in the bedroom of flat 14 smells of burning and that the plastic around it turned black. Fail if the description contains the phone number, a greeting or filler words."
+  },
+  {
+    "id": "HO-02",
+    "input": "Quote 77 from Door Pro. Replace door closer, 2 x 45.50. Labour, 1.5 h x 40.00. Total 151.00",
+    "expected": {
+      "status": "ok",
+      "kind": "estimate",
+      "lineItems": [
+        { "description": "Replace door closer", "quantity": 2, "unitPrice": 45.5 },
+        { "description": "Labour", "quantity": 1.5, "unitPrice": 40 }
+      ],
+      "statedTotal": 151,
+      "warnings": []
+    }
+  },
+  {
+    "id": "HO-03",
+    "input": "The balcony door in flat 3 sticks and does not close properly anymore!!! Nothing is broken, please fix it when you have time.",
+    "expected": {
+      "status": "ok",
+      "kind": "request",
+      "phone": null,
+      "category": "structure and doors",
+      "urgency": "not urgent"
+    },
+    "rubric": "The description says that the balcony door in flat 3 sticks and does not close properly. Fail if the description invents a phone number, a name or damage that the text does not state."
+  }
+]

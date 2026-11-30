@@ -16,11 +16,9 @@ export const PRODUCT_MODELS = [
 // Суддя для живого eval — інша родина, ніж моделі продукту (не оцінює відповіді своєї родини), і лише моделі зі
 // строгою схемою (SO у `npm run ai:models`). Теж ланцюжком: 16.11 перший прогін зупинився на 429 від постачальника
 // Gemma-судді (денний ліміт акаунта при цьому був 0 із 50) — один суддя без резерву обриває весь прогін.
-export const JUDGE_MODELS = [
-  "inclusionai/ling-3.2-flash:free",
-  "baidu/ernie-5.5-flash-preview:free",
-  "particle-ai/particle-1:free",
-] as const;
+// 30.11: inclusionai/ling-3.2-flash:free зник з OpenRouter (`npm run ai:models`) — перший суддя відповідав 429 і
+// обривав прогін на GC-01 (evals/reports/2026-11-30T12-51-57-618Z.md); прибрано.
+export const JUDGE_MODELS = ["baidu/ernie-5.5-flash-preview:free", "particle-ai/particle-1:free"] as const;
 export const JUDGE_MODEL = JUDGE_MODELS[0];
 
 // Фабрики приймають ключ параметром і НЕ читають process.env: так їх можна імпортувати в eval-скрипті.
