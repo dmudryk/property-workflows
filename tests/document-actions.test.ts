@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   runManager: "manager-a" as string | null,
   rpc: [] as { name: string; args: Record<string, unknown> }[],
   rpcError: null as null | { code: string; message: string },
+  // Відповідь лічильника денного ліміту (consume_ai_quota, ADR 0007): true — ще в межах ліміту.
+  quota: { data: true as boolean | null, error: null as null | { code: string; message: string } },
 }));
 
 vi.mock("server-only", () => ({}));
@@ -40,6 +42,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
     rpc: async (name: string, args: Record<string, unknown>) => {
       state.rpc.push({ name, args });
+      if (name === "consume_ai_quota") return state.quota;
       return { data: state.rpcError ? null : "doc-1", error: state.rpcError };
     },
   }),
@@ -121,6 +124,7 @@ beforeEach(() => {
   state.runManager = MANAGER_A;
   state.rpc = [];
   state.rpcError = null;
+  state.quota = { data: true, error: null };
   modelCalls.length = 0;
   vi.stubEnv("OPENROUTER_API_KEY", "test-key-not-real");
   answerWith(tapAnswer);
@@ -139,7 +143,8 @@ describe("document-parsing: дії", () => {
       status: "proposed",
       proposal: { kind: "request", phone: "555-0101", category: "plumbing", urgency: "not urgent", notes: [] },
     });
-    expect(state.rpc).toEqual([]);
+    // Зараховано один запит до помічника (ADR 0007), а save_run_document не викликано.
+    expect(state.rpc.map((call) => call.name)).toEqual(["consume_ai_quota"]);
   });
 
   it("AC-DOCAI-11: порожнє поле чи лише пробіли — «Paste the text of a document», модель не викликано, значень немає", async () => {
@@ -159,7 +164,7 @@ describe("document-parsing: дії", () => {
 
     expect(result).toMatchObject({ status: "proposed", proposal: { phone: "555-0101", category: "plumbing", urgency: "not urgent" } });
     expect(modelCalls).toEqual(["https://openrouter.ai/api/v1/chat/completions"]);
-    expect(state.rpc).toEqual([]);
+    expect(state.rpc.map((call) => call.name)).toEqual(["consume_ai_quota"]);
   });
 
   it("AC-DOCAI-04: «Save values» зберігає значення, як їх виправила людина, — urgency urgent", async () => {
@@ -293,6 +298,20 @@ describe("document-parsing: дії", () => {
 
     expect(UNAVAILABLE_MESSAGE).toBe("The assistant is not available now. Fill in the values yourself.");
     expect(await requestDocumentDraft({ status: "idle" }, proposeForm())).toMatchObject({ status: "unavailable", message: UNAVAILABLE_MESSAGE });
+    expect(state.rpc).toEqual([]); // без ключа запит денного ліміту не витрачає
+  });
+
+  it("AC-DOCAI-13: денний ліміт користувача вичерпано (ADR 0007) — той самий текст, модель не викликано", async () => {
+    state.quota = { data: false, error: null };
+
+    expect(await requestDocumentDraft({ status: "idle" }, proposeForm())).toEqual({ status: "unavailable", message: UNAVAILABLE_MESSAGE, seq: 1 });
+    expect(state.rpc).toEqual([{ name: "consume_ai_quota", args: { p_limit: 20 } }]);
+    expect(modelCalls).toEqual([]);
+
+    // Збій лічильника — так само «недоступний», а не виклик моделі повз ліміт.
+    state.quota = { data: null, error: { code: "57014", message: "statement timeout" } };
+    expect(await requestDocumentDraft({ status: "idle" }, proposeForm())).toMatchObject({ status: "unavailable", message: UNAVAILABLE_MESSAGE });
+    expect(modelCalls).toEqual([]);
   });
 
   it("AC-DOCAI-13: денний ліміт вичерпано (429) — той самий текст, без повторів у циклі", async () => {
