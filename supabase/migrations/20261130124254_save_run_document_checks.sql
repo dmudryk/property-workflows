@@ -13,7 +13,24 @@
 --     (src/lib/ai/document-rules.ts): центи кожної позиції в double з округленням до цента; total — точним десятковим
 --     округленням, як його зберігає numeric(12,2) (1.005 → 1.01). Тож дія і база дають той самий текст, а total у
 --     попередженні збігається зі збереженим.
+-- Обрізання — як zod .trim(): private.js_trim (нижче). Довжину рахує char_length — символи Unicode, як і .max() у zod
+-- 4.6 (codePointLength), тож 40 емодзі в телефоні приймають і форма, і база.
 -- Сигнатура та сама: create or replace зберігає права й обгортку public.save_run_document.
+
+-- Обрізання як String.prototype.trim (zod .trim()): усі пробільні символи ECMAScript — табуляція, переведення рядка,
+-- нерозривний пробіл, пробіли Unicode (Zs), U+FEFF, U+2028/2029. btrim(x) без другого аргументу прибирає лише пробіл,
+-- тож нотатка з самої табуляції пройшла б як непорожня (рев'ю CodeRabbit #89).
+create or replace function private.js_trim(p text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select btrim(p, E' \t\n\r\x0b\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
+$$;
+
+-- Хелпер кличе лише save_run_document (security definer, від імені власника); ролям застосунку він не потрібен.
+revoke all on function private.js_trim(text) from public, anon, authenticated;
 
 create or replace function private.save_run_document(
   p_run_id uuid,
@@ -66,7 +83,7 @@ begin
       raise exception 'Each line item needs a description, a quantity above 0 and a unit price of 0 or more'
         using errcode = '22023';
     end if;
-    if char_length(btrim(v_item ->> 'description')) not between 1 and 200
+    if char_length(private.js_trim(v_item ->> 'description')) not between 1 and 200
       or (v_item ->> 'quantity')::numeric <= 0
       or (v_item ->> 'quantity')::numeric > 100000
       or (v_item ->> 'unit_price')::numeric < 0
@@ -78,7 +95,7 @@ begin
 
     -- Позицію збираємо заново: лише три відомі ключі, опис без крайніх пробілів (як zod .trim()).
     v_items := v_items || jsonb_build_array(jsonb_build_object(
-      'description', btrim(v_item ->> 'description'),
+      'description', private.js_trim(v_item ->> 'description'),
       'quantity', v_item -> 'quantity',
       'unit_price', v_item -> 'unit_price'
     ));
@@ -92,15 +109,15 @@ begin
   end if;
 
   -- Телефон і опис — як у SaveValuesSchema: межа після обрізання пробілів, порожнє стає null (нижче, в insert).
-  if char_length(btrim(p_phone)) > 40 then
+  if char_length(private.js_trim(p_phone)) > 40 then
     raise exception 'The phone is at most 40 characters' using errcode = '22023';
   end if;
-  if char_length(btrim(p_description)) > 500 then
+  if char_length(private.js_trim(p_description)) > 500 then
     raise exception 'The description is at most 500 characters' using errcode = '22023';
   end if;
 
-  if nullif(btrim(p_phone), '') is null
-    and nullif(btrim(p_description), '') is null
+  if nullif(private.js_trim(p_phone), '') is null
+    and nullif(private.js_trim(p_description), '') is null
     and p_category is null
     and p_urgency is null
     and jsonb_array_length(v_items) = 0
@@ -126,14 +143,14 @@ begin
     raise exception 'At most 6 notes' using errcode = '22023';
   end if;
   foreach v_note in array coalesce(p_notes, '{}') loop
-    if v_note is null or char_length(btrim(v_note)) not between 1 and 300 then
+    if v_note is null or char_length(private.js_trim(v_note)) not between 1 and 300 then
       raise exception 'Each note is 1-300 characters' using errcode = '22023';
     end if;
     -- Попередження суми від клієнта не зберігаємо: його рахує база. Місце для нього лишаємо завжди.
-    if not starts_with(btrim(v_note), 'items add up to')
+    if not starts_with(private.js_trim(v_note), 'items add up to')
       and cardinality(v_notes) < (case when v_warning is null then 6 else 5 end)
     then
-      v_notes := v_notes || btrim(v_note);
+      v_notes := v_notes || private.js_trim(v_note);
     end if;
   end loop;
   if v_warning is not null then
@@ -146,8 +163,8 @@ begin
   values (
     p_run_id,
     p_kind,
-    nullif(btrim(p_phone), ''),
-    nullif(btrim(p_description), ''),
+    nullif(private.js_trim(p_phone), ''),
+    nullif(private.js_trim(p_description), ''),
     p_category,
     p_urgency,
     v_items,

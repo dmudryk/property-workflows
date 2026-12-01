@@ -2,7 +2,7 @@
 // (PGlite) з нашими міграціями, запити від імені ролей (asUser) — без моків rpc. Хто може зберегти значення й що
 // саме записується, вирішує база (private.save_run_document, політика run_documents_select_manager_admin).
 import { beforeEach, describe, expect, it } from "vitest";
-import { totalWarning } from "@/lib/ai/document-rules";
+import { SaveValuesSchema, totalWarning } from "@/lib/ai/document-rules";
 import type { TemplateContent } from "@/lib/templates/content";
 import { createTestDb, type TestDb } from "./supabase-pglite";
 
@@ -236,6 +236,46 @@ describe("save_run_document повторює правила форми для з
       [RUN],
     );
     expect(row).toEqual({ phone: "5".repeat(40), description: "d".repeat(500) });
+  }, 60_000);
+
+  it("AC-DOCAI-04: обрізання й довжина як у формі (SaveValuesSchema) — табуляція й пробіли Unicode по краях, емодзі — один символ, як у zod 4.6", async () => {
+    // Рев'ю CodeRabbit #89: btrim прибирав лише пробіл. Довжину і форма (zod 4.6, codePointLength), і база (char_length) рахують у символах Unicode.
+    const [tab, nbsp, emoji] = ["\t", "\u00a0", "😀"];
+    // [телефон, опис, нотатки, чи форма й база приймають]
+    const cases: [string, string, string[], boolean][] = [
+      [`${tab}${"5".repeat(40)}${nbsp}`, "Tap", [], true],
+      [emoji.repeat(40), "Tap", [], true],
+      [emoji.repeat(41), "Tap", [], false],
+      ["555-0101", `${nbsp}${"d".repeat(500)}\n`, [], true],
+      ["555-0101", "Tap", [tab], false],
+      ["555-0101", "Tap", ["\u3000note\u2028"], true],
+      ["555-0101", "Tap", [emoji.repeat(301)], false],
+    ];
+    // Що збереже база: рядок (телефон, опис, нотатки) або код помилки.
+    const saveDirect = async (args: unknown[]) => {
+      try {
+        const [{ id }] = await t.asUser<{ id: string }>(MANAGER_A, SAVE, args);
+        return (
+          await t.asService<{ phone: string; description: string; notes: string[] }>(
+            "select phone, description, notes from public.run_documents where id = $1",
+            [id],
+          )
+        )[0];
+      } catch (error) {
+        return { code: (error as { code?: string }).code };
+      }
+    };
+    for (const [phone, description, notes, accepted] of cases) {
+      const label = JSON.stringify([phone, description, notes]);
+      const form = SaveValuesSchema.safeParse({ kind: "request", phone, description, category: "plumbing", urgency: "urgent", lineItems: [], statedTotal: null, notes });
+      const fromForm = form.success ? { phone: form.data.phone, description: form.data.description, notes: form.data.notes } : BAD_VALUE;
+      expect(form.success, label).toBe(accepted);
+      expect(await saveDirect([RUN, "request", phone, description, "plumbing", "urgent", "[]", null, notes]), label).toEqual(fromForm);
+    }
+
+    await t.asUser(MANAGER_A, SAVE, estimate([{ description: `${tab}Labour${nbsp}`, quantity: 1, unit_price: 1 }], 1));
+    expect((await savedRow()).line_items).toEqual([{ description: "Labour", quantity: 1, unit_price: 1 }]);
+    await expect(t.asUser(MANAGER_A, SAVE, estimate([{ description: tab, quantity: 1, unit_price: 1 }], 1))).rejects.toMatchObject(BAD_VALUE);
   }, 60_000);
 
   it("AC-DOCAI-04: жодного значення напряму — «Enter at least one value before saving.», рядків 0", async () => {
